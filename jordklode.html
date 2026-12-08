@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jordkloden – interaktiv 3D</title>
+<style>
+  :root { color-scheme: dark; --panel: rgba(17,25,34,.88); --line: rgba(220,235,245,.16); --muted:#aab8c4; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#07111b; color:#eef4f7; font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; }
+  #scene { position:fixed; inset:0; }
+  canvas { display:block; width:100%; height:100%; touch-action:none; }
+  .topbar { position:fixed; top:22px; left:24px; right:24px; display:flex; align-items:center; justify-content:space-between; gap:16px; pointer-events:none; }
+  .brand { pointer-events:auto; font-size:14px; letter-spacing:.16em; text-transform:uppercase; font-weight:650; color:#e8eff3; }
+  .search { pointer-events:auto; display:flex; gap:8px; width:min(440px, 62vw); padding:7px; border:1px solid var(--line); border-radius:12px; background:var(--panel); backdrop-filter:blur(14px); box-shadow:0 10px 35px #0005; }
+  .search input { flex:1; min-width:0; border:0; outline:0; background:transparent; color:#f4f7f9; padding:8px 10px; font:inherit; }
+  .search input::placeholder { color:#91a0ad; }
+  button { border:1px solid var(--line); background:#dce8ed; color:#17232c; border-radius:8px; padding:8px 13px; font:600 13px inherit; cursor:pointer; }
+  button:hover { background:white; }
+  .panel { position:fixed; left:24px; bottom:24px; width:min(310px, calc(100vw - 48px)); padding:17px 18px; border:1px solid var(--line); border-radius:14px; background:var(--panel); backdrop-filter:blur(14px); box-shadow:0 12px 38px #0005; }
+  .eyebrow { color:#9aabb8; font-size:10px; letter-spacing:.16em; text-transform:uppercase; margin-bottom:8px; }
+  #place { font-size:19px; font-weight:620; margin:0 0 7px; }
+  #details { color:#bdc9d1; font-size:13px; line-height:1.55; min-height:38px; }
+  .controls { position:fixed; right:24px; bottom:24px; display:flex; gap:8px; }
+  .controls button { width:42px; height:42px; padding:0; font-size:19px; background:var(--panel); color:#eaf1f4; backdrop-filter:blur(12px); }
+  .hint { position:fixed; right:24px; top:82px; color:#9aabb8; font-size:12px; text-align:right; pointer-events:none; }
+  #status { font-size:12px; color:#d6c99b; margin-top:8px; min-height:16px; }
+  @media (max-width:600px) { .topbar {top:14px;left:14px;right:14px;align-items:flex-start;flex-direction:column}.search{width:100%}.panel{left:14px;bottom:14px}.controls{right:14px;bottom:14px}.hint{top:116px;right:14px} }
+</style>
+</head>
+<body>
+<div id="scene" aria-label="Interaktiv 3D-modell av jorden"></div>
+<div class="topbar">
+  <div class="brand">Jordkloden</div>
+  <form class="search" id="searchForm">
+    <input id="searchInput" type="search" placeholder="Søk etter by, land eller sted …" aria-label="Søk etter sted">
+    <button type="submit">Søk</button>
+  </form>
+</div>
+<div class="hint">Dra for å rotere · Scroll for å zoome</div>
+<section class="panel" aria-live="polite">
+  <div class="eyebrow">Stedsinformasjon</div>
+  <h1 id="place">Jorden</h1>
+  <div id="details">Utforsk planeten ved å dra i globusen. Søk etter et sted for å finne det på kartet.</div>
+  <div id="status"></div>
+</section>
+<div class="controls">
+  <button id="zoomIn" aria-label="Zoom inn">+</button>
+  <button id="zoomOut" aria-label="Zoom ut">−</button>
+  <button id="reset" aria-label="Tilbakestill visning">↺</button>
+</div>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const host = document.getElementById('scene');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 0, 4.2);
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+host.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff, 1.35));
+const key = new THREE.DirectionalLight(0xffffff, 2.3);
+key.position.set(-4, 2, 5); scene.add(key);
+const rim = new THREE.DirectionalLight(0x6e9fc4, 1.15);
+rim.position.set(4, -1, -4); scene.add(rim);
+
+const globeGroup = new THREE.Group(); scene.add(globeGroup);
+const loader = new THREE.TextureLoader();
+const earthMap = await loader.loadAsync('https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg');
+earthMap.colorSpace = THREE.SRGBColorSpace;
+const earth = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 96, 96),
+  new THREE.MeshPhongMaterial({ map: earthMap, shininess: 7, specular: new THREE.Color(0x263b48) })
+);
+globeGroup.add(earth);
+const atmosphere = new THREE.Mesh(
+  new THREE.SphereGeometry(1.018, 96, 96),
+  new THREE.MeshBasicMaterial({ color:0x6ba5d8, transparent:true, opacity:.075, side:THREE.BackSide })
+);
+globeGroup.add(atmosphere);
+
+// Star field kept subtle so the globe remains the focus.
+const starGeo = new THREE.BufferGeometry();
+const starPositions = [];
+for (let i=0;i<900;i++) {
+  const v = new THREE.Vector3().randomDirection().multiplyScalar(18 + Math.random()*20);
+  starPositions.push(v.x,v.y,v.z);
+}
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions,3));
+scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({color:0x9eb5c8,size:.035,transparent:true,opacity:.5})));
+
+let dragging=false, lastX=0, lastY=0, velocityX=0, velocityY=0;
+let targetZoom=4.2;
+const canvas=renderer.domElement;
+canvas.addEventListener('pointerdown', e=>{dragging=true;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener('pointermove', e=>{
+  if(!dragging)return;
+  const dx=e.clientX-lastX, dy=e.clientY-lastY;
+  globeGroup.rotation.y += dx*.005;
+  globeGroup.rotation.x = Math.max(-1.35,Math.min(1.35,globeGroup.rotation.x+dy*.005));
+  velocityX=dx*.0007; velocityY=dy*.0007; lastX=e.clientX;lastY=e.clientY;
+});
+canvas.addEventListener('pointerup',()=>dragging=false);
+canvas.addEventListener('pointercancel',()=>dragging=false);
+canvas.addEventListener('wheel',e=>{targetZoom=Math.max(2.15,Math.min(8,targetZoom+e.deltaY*.003));},{passive:true});
+document.getElementById('zoomIn').onclick=()=>targetZoom=Math.max(2.15,targetZoom-.45);
+document.getElementById('zoomOut').onclick=()=>targetZoom=Math.min(8,targetZoom+.45);
+document.getElementById('reset').onclick=()=>{targetZoom=4.2;globeGroup.rotation.set(0,0,0);velocityX=velocityY=0;document.getElementById('place').textContent='Jorden';document.getElementById('details').textContent='Utforsk planeten ved å dra i globusen. Søk etter et sted for å finne det på kartet.';};
+
+function focusCoordinates(lat, lon, label, address) {
+  const phi=(90-lat)*Math.PI/180;
+  const theta=(lon+180)*Math.PI/180;
+  // Rotate the selected longitude toward the camera.
+  globeGroup.rotation.y = -theta;
+  globeGroup.rotation.x = -(Math.PI/2-phi);
+  targetZoom=2.65;
+  document.getElementById('place').textContent=label;
+  document.getElementById('details').textContent=address || `Breddegrad ${lat.toFixed(3)}°, lengdegrad ${lon.toFixed(3)}°`;
+}
+
+document.getElementById('searchForm').addEventListener('submit', async e=>{
+  e.preventDefault();
+  const q=document.getElementById('searchInput').value.trim();
+  const status=document.getElementById('status');
+  if(!q)return;
+  status.textContent='Søker …';
+  try {
+    const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q='+encodeURIComponent(q);
+    const response=await fetch(url,{headers:{'Accept':'application/json'}});
+    if(!response.ok)throw new Error('Søket kunne ikke fullføres.');
+    const results=await response.json();
+    if(!results.length){status.textContent='Fant ingen treff. Prøv et annet søkeord.';return;}
+    const p=results[0];
+    focusCoordinates(Number(p.lat),Number(p.lon),p.name || q,p.display_name);
+    status.textContent='Sted funnet';
+  } catch(err) { status.textContent='Kunne ikke søke akkurat nå. Kontroller internettilkoblingen.'; }
+});
+
+function animate(){
+  requestAnimationFrame(animate);
+  if(!dragging){globeGroup.rotation.y+=velocityX;globeGroup.rotation.x=Math.max(-1.35,Math.min(1.35,globeGroup.rotation.x+velocityY));velocityX*=.94;velocityY*=.94;}
+  camera.position.z += (targetZoom-camera.position.z)*.08;
+  renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script>
+</body>
+</html>
